@@ -13,7 +13,7 @@ public sealed class AiTests : IDisposable
 {
     private readonly HttpListener listener = new();
     private readonly string baseUrl;
-    private readonly List<(string Path, string? Auth, JsonObject? Body)> seen = [];
+    private readonly List<(string Path, string? Auth, string? Agent, JsonObject? Body)> seen = [];
     private Func<string, (int Status, string Body)> reply = _ => (200, "{}");
 
     public AiTests()
@@ -58,7 +58,7 @@ public sealed class AiTests : IDisposable
         try
         {
             var text = await new StreamReader(ctx.Request.InputStream).ReadToEndAsync();
-            lock (seen) seen.Add((ctx.Request.Url!.AbsolutePath, ctx.Request.Headers["Authorization"], text.Length > 0 ? JsonNode.Parse(text) as JsonObject : null));
+            lock (seen) seen.Add((ctx.Request.Url!.AbsolutePath, ctx.Request.Headers["Authorization"], ctx.Request.Headers["User-Agent"], text.Length > 0 ? JsonNode.Parse(text) as JsonObject : null));
             if (delay > TimeSpan.Zero) await Task.Delay(delay);
             var (status, body) = reply(ctx.Request.Url!.AbsolutePath);
             ctx.Response.StatusCode = status;
@@ -167,7 +167,7 @@ public sealed class AiTests : IDisposable
         reply = _ => (200, Completion("你好"));
         var c = Client(preset, "doubao-x");
         Assert.Equal("你好", await c.Chat("system text", "Translate.", AiClient.Priority.Translate));
-        var (path, auth, body) = seen.Last();
+        var (path, auth, _, body) = seen.Last();
         Assert.Equal("/v1/chat/completions", path);
         Assert.Equal("Bearer sk-test-123", auth);
         Assert.Equal("doubao-x", body!["model"]!.GetValue<string>());
@@ -192,6 +192,18 @@ public sealed class AiTests : IDisposable
             Assert.False(req.Body!.ContainsKey("max_tokens"));
             Assert.False(req.Body!.ContainsKey("max_completion_tokens"));
         });
+    }
+
+    [Fact]
+    public async Task EveryRequestCarriesTheHuiYiUserAgent()
+    {
+        reply = _ => (200, Completion("ok"));
+        var c = Client("deepseek");
+        await c.Check();
+        await c.Chat("sys", "usr", AiClient.Priority.Translate);
+        await AiClient.ListModels(c.Current!);
+        Assert.NotEmpty(seen);
+        Assert.All(seen, req => Assert.Equal("HuiYi/1.0", req.Agent));
     }
 
     [Fact]

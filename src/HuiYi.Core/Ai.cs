@@ -113,6 +113,14 @@ public sealed class AiClient
     private static readonly string[] HijackPrefixes = ["根据现有检索证据", "暂未找到足够可靠的信息", "根据检索"];
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
+    // Every AI call (check, chat, translation, notes, model list, speech, voice clone) goes through
+    // this one client, so the User-Agent is set once here instead of on each request. Gateways in
+    // front of a service often reject a request that carries no User-Agent at all.
+    static AiClient()
+    {
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("HuiYi/1.0");
+    }
+
     /// The service in use, from settings; nil when none is set up.
     public Func<AiProvider?> Provider = () => null;
     /// Current app settings, used by voice cloning to resolve provider, model, voice_id and fallback AI credentials.

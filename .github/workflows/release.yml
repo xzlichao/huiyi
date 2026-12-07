@@ -25,12 +25,17 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      # A verify build is tagged v0.6.8-verify. VERSION keeps the suffix for the release name, which is
+      # where a reader looks to see this is not a normal version; VERSION_NUM drops it for everything
+      # that only takes numbers (the build, the Velopack package); PRERELEASE says which this is.
       - name: Version from the tag
         shell: pwsh
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
-          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "tag must look like v1.2.3" }
+          if ($v -notmatch '^(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?$') { throw "tag must look like v1.2.3 or v1.2.3-verify" }
           "VERSION=$v" >> $env:GITHUB_ENV
+          "VERSION_NUM=$($Matches[1])" >> $env:GITHUB_ENV
+          "PRERELEASE=$(if ($Matches[2]) { 'true' } else { 'false' })" >> $env:GITHUB_ENV
 
       - name: Test
         run: dotnet test tests/HuiYi.Tests -c Release
@@ -38,8 +43,10 @@ jobs:
       - name: Publish
         shell: pwsh
         run: |
+          # VERSION_NUM, not VERSION: MSBuild's Version is also where AssemblyVersion comes from, and a
+          # prerelease suffix there is not a number it can build.
           dotnet publish src/HuiYi/HuiYi.csproj -c Release -r win-x64 --self-contained true `
-            -p:PublishReadyToRun=true -p:DebugType=none -p:Version=$env:VERSION -o publish
+            -p:PublishReadyToRun=true -p:DebugType=none -p:Version=$env:VERSION_NUM -o publish
           Copy-Item LICENSE, NOTICE publish
 
       # Same version as the Velopack package in src/HuiYi/HuiYi.csproj.
@@ -92,11 +99,13 @@ jobs:
         run: |
           # No delta packages: with the Chinese title the stub is 会译_ExecutionStub.exe, and the zstd that
           # vpk runs for deltas can't open non-ASCII paths. Updates download the full package instead.
-          vpk pack --packId HuiYi.App --packVersion $env:VERSION --packDir publish --mainExe HuiYi.exe `
+          # VERSION_NUM: Velopack's packVersion is compared as a number by installed copies, so the
+          # suffix stays out of it — PRERELEASE alone decides whether they are offered this build.
+          vpk pack --packId HuiYi.App --packVersion $env:VERSION_NUM --packDir publish --mainExe HuiYi.exe `
             --packTitle "会译" --packAuthors "HuiYi" --icon assets/HuiYi.ico --delta none `
             --runtime win-x64 --releaseNotes notes-app.md --outputDir releases
           # The installer people download: lets them pick the folder, then runs the Setup.exe above.
-          dotnet build installer/HuiYi.Setup.csproj -c Release -p:Version=$env:VERSION `
+          dotnet build installer/HuiYi.Setup.csproj -c Release -p:Version=$env:VERSION_NUM `
             -p:VelopackSetup="$PWD/releases/HuiYi.App-win-Setup.exe" -o installer-out
           New-Item -ItemType Directory -Force portable | Out-Null
           Copy-Item installer-out/HuiYi-Setup.exe portable/HuiYi-Setup.exe
@@ -114,6 +123,9 @@ jobs:
           # RELEASES is the old Squirrel feed (installed copies read releases.win.json).
           foreach ($extra in "HuiYi.App-win-Setup.exe", "RELEASES") { gh release delete-asset $tag $extra -y }
           gh release edit $tag --notes-file notes.md
+          # A verify build is a prerelease: it stays out of /releases/latest, so installed copies are
+          # never offered it. The flag comes from gh rather than vpk, whose 1.2.161 predates --pre.
+          if ($env:PRERELEASE -eq "true") { gh release edit $tag --prerelease }
 
   android:
     runs-on: ubuntu-latest
@@ -124,7 +136,9 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
-          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "tag must look like v1.2.3" }
+          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') { throw "tag must look like v1.2.3 or v1.2.3-verify" }
+          # The suffix stays in VERSION (it shows in the app's version line) but has no place in
+          # VERSION_CODE, which is a plain integer Android compares.
           $code = ([int]$Matches[1] * 10000) + ([int]$Matches[2] * 100) + [int]$Matches[3]
           "VERSION=$v" >> $env:GITHUB_ENV
           "VERSION_CODE=$code" >> $env:GITHUB_ENV
@@ -218,7 +232,11 @@ jobs:
             android-apks/HuiYi-Android-x64.apk \
             --clobber
 
+      # Skipped for a prerelease: latest.json is the feed every installed Android copy reads, and it
+      # carries a single "prerelease": false. Writing a verify build into it would offer that build to
+      # everyone. The APKs above are still on the release, reachable from its page.
       - name: Publish static latest.json to release-meta branch (China CDN feed + SHA-256)
+        if: ${{ !contains(github.ref_name, '-') }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

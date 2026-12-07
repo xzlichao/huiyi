@@ -386,7 +386,7 @@ public static class NotesPrompt
 /// reply never replaces good notes. UI-free; the notes window listens to `Changed`.
 public sealed class NotesEngine
 {
-    public enum State { Idle, Updating, NoKey, InvalidKey, RateLimited, Failed }
+    public enum State { Idle, Updating, NoKey, InvalidKey, RateLimited, Failed, Forbidden }
 
     /// With no token limit a long reply takes longer to write: DeepSeek took 15 s for 3300 tokens.
     private static readonly TimeSpan NotesTimeout = TimeSpan.FromSeconds(180);
@@ -621,6 +621,7 @@ public sealed class NotesEngine
             Status = e.Failure switch
             {
                 AiFailure.InvalidKey => State.InvalidKey,
+                AiFailure.Forbidden => State.Forbidden,
                 AiFailure.RateLimited => State.RateLimited,
                 AiFailure.NoKey => State.NoKey,
                 _ => State.Failed,

@@ -4131,4 +4131,22 @@
   <data name="无法打开浏览器" xml:space="preserve">
     <value>无法打开浏览器</value>
   </data>
+  <data name="服务拒绝访问：{0}" xml:space="preserve">
+    <value>服务拒绝访问：{0}</value>
+  </data>
+  <data name="服务拒绝了这个客户端，请检查客户端标识、地区或额度限制" xml:space="preserve">
+    <value>服务拒绝了这个客户端，请检查客户端标识、地区或额度限制</value>
+  </data>
+  <data name="AI 服务拒绝了这次请求（可能是客户端标识、地区或额度限制），请检查服务商规则。" xml:space="preserve">
+    <value>AI 服务拒绝了这次请求（可能是客户端标识、地区或额度限制），请检查服务商规则。</value>
+  </data>
+  <data name="AI 服务拒绝了这个客户端，请检查服务商规则" xml:space="preserve">
+    <value>AI 服务拒绝了这个客户端，请检查服务商规则</value>
+  </data>
+  <data name="云端服务拒绝访问：{0}" xml:space="preserve">
+    <value>云端服务拒绝访问：{0}</value>
+  </data>
+  <data name="云端服务拒绝了这个客户端，请检查地区、额度或服务商规则" xml:space="preserve">
+    <value>云端服务拒绝了这个客户端，请检查地区、额度或服务商规则</value>
+  </data>
 </root>

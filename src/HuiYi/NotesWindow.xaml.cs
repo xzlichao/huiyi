@@ -406,6 +406,7 @@ public partial class NotesWindow : Window
             NotesEngine.State.Updating => L.T("纪要整理中…"),
             NotesEngine.State.RateLimited => L.T("请求太多，稍后再试"),
             NotesEngine.State.InvalidKey => L.T("AI 服务的 key 不可用"),
+            NotesEngine.State.Forbidden => L.T("AI 服务拒绝了这个客户端，请检查服务商规则"),
             NotesEngine.State.Failed => L.T("纪要这次没刷新"),
             _ => "",
         });

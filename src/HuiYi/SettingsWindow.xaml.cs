@@ -1323,6 +1323,8 @@ public partial class SettingsWindow : Window
     {
         AiException { Failure: AiFailure.NoKey } => () => L.T("未配置 API Key 或音色 ID，请检查后重试"),
         AiException { Failure: AiFailure.InvalidKey } => () => L.T("API Key 无效或没有权限，请检查后重新填写"),
+        AiException { Failure: AiFailure.Forbidden, Detail: { Length: > 0 } detail } => () => L.F("云端服务拒绝访问：{0}", detail),
+        AiException { Failure: AiFailure.Forbidden } => () => L.T("云端服务拒绝了这个客户端，请检查地区、额度或服务商规则"),
         AiException { Failure: AiFailure.RateLimited } => () => L.T("请求过于频繁或额度不足，请稍后再试"),
         AiException { Failure: AiFailure.Timeout } => () => L.T("请求超时，请检查网络连接后重试"),
         AiException { Failure: AiFailure.Network } => () => L.T("无法连接到云端服务，请检查网络或代理设置"),

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HuiYi.Localization;
 
 namespace HuiYi;
 
@@ -93,11 +94,17 @@ public static class AIKey
     public static string Masked(string key) => key.Length <= 8 ? "••••" : key[..3] + new string('•', 12) + key[^4..];
 }
 
-public enum AiFailure { NoKey, InvalidKey, RateLimited, Hijacked, Timeout, Http, Network, Parse }
+public enum AiFailure { NoKey, InvalidKey, Forbidden, RateLimited, Hijacked, Timeout, Http, Network, Parse }
 
-public sealed class AiException(AiFailure failure, int code = 0) : Exception($"ai: {failure}{(code > 0 ? $" {code}" : "")}")
+/// `Detail` deliberately stays out of `Message`: some gateways echo the request in a refusal body,
+/// and `Message` is what the debug log writes. The UI reads `Detail` to say what the service said.
+public sealed class AiException(AiFailure failure, int code = 0, string? detail = null)
+    : Exception($"ai: {failure}{(code > 0 ? $" {code}" : "")}")
 {
     public AiFailure Failure { get; } = failure;
+    /// What the service said when it refused the call (403 bodies carry the real reason: blocked
+    /// User-Agent, region, quota). Shown to the user, never logged.
+    public string? Detail { get; } = detail;
 }
 
 /// The AI service in use (see `AiProvider`): any OpenAI-compatible chat completions API. One shared
@@ -192,6 +199,15 @@ public sealed class AiClient
         }
         catch (AiException e) when (e.Failure == AiFailure.InvalidKey) { CheckError = null; SetState(KeyState.Invalid); }
         catch (AiException e) when (e.Failure == AiFailure.RateLimited) { SetState(KeyState.Ok); }
+        // The key was accepted and the call was still refused. That is not "wrong key": say why, so
+        // a blocked client, a region or a spent quota does not look like a typo in the key.
+        catch (AiException e) when (e.Failure == AiFailure.Forbidden)
+        {
+            CheckError = e.Detail is { Length: > 0 } detail
+                ? L.F("服务拒绝访问：{0}", detail)
+                : L.T("服务拒绝了这个客户端，请检查客户端标识、地区或额度限制");
+            SetState(KeyState.Unreachable);
+        }
         catch (AiException e) when (e.Failure == AiFailure.Http)
         {
             // Often a wrong model name (404/400): say so rather than "unreachable".
@@ -213,7 +229,8 @@ public sealed class AiClient
         if (AIKey.Read(p.Id) is { } key) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var resp = await Http.SendAsync(req, cts.Token);
-        if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new AiException(AiFailure.InvalidKey);
+        if (resp.StatusCode == HttpStatusCode.Unauthorized) throw new AiException(AiFailure.InvalidKey);
+        if (resp.StatusCode == HttpStatusCode.Forbidden) throw new AiException(AiFailure.Forbidden, 403, await ReadRefusal(resp, cts.Token));
         if (!resp.IsSuccessStatusCode) throw new AiException(AiFailure.Http, (int)resp.StatusCode);
         var root = JsonNode.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
         var list = (root?["data"] as JsonArray ?? root?["models"] as JsonArray ?? [])
@@ -384,9 +401,11 @@ public sealed class AiClient
         switch (resp.StatusCode)
         {
             case HttpStatusCode.OK: break;
-            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
+            case HttpStatusCode.Unauthorized:
                 SetState(KeyState.Invalid);
                 throw new AiException(AiFailure.InvalidKey);
+            case HttpStatusCode.Forbidden:
+                throw new AiException(AiFailure.Forbidden, 403, await ReadRefusal(resp, cts.Token));
             case HttpStatusCode.TooManyRequests: throw new AiException(AiFailure.RateLimited);
             default: throw new AiException(AiFailure.Http, (int)resp.StatusCode);
         }
@@ -476,9 +495,14 @@ public sealed class AiClient
             switch (resp.StatusCode)
             {
                 case HttpStatusCode.OK: break;
-                case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
+                case HttpStatusCode.Unauthorized:
                     if (State != KeyState.Invalid) SetState(KeyState.Invalid);
                     throw new AiException(AiFailure.InvalidKey);
+                // 403 means the platform accepted the key but refused the call: a blocked User-Agent,
+                // a region or quota rule, content that tripped a filter. Reporting it as a bad key
+                // sends people re-typing a key that works. Say what the service actually said.
+                case HttpStatusCode.Forbidden:
+                    throw new AiException(AiFailure.Forbidden, 403, await ReadRefusal(resp, ct));
                 case HttpStatusCode.TooManyRequests:
                     throw new AiException(AiFailure.RateLimited);
                 default:
@@ -489,6 +513,33 @@ public sealed class AiClient
             try { return JsonNode.Parse(text) ?? throw new AiException(AiFailure.Parse); }
             catch (JsonException) { throw new AiException(AiFailure.Parse); }
         }
+    }
+
+    /// The service's own wording for a refusal, from `{"error":{"message":"…","code":"…"}}` or
+    /// `{"message":"…"}`. Only the message and code are kept: a refusal body can echo the request
+    /// and must never reach the log. Null when the body says nothing useful.
+    private static async Task<string?> ReadRefusal(HttpResponseMessage resp, CancellationToken ct)
+    {
+        string text;
+        try { text = await resp.Content.ReadAsStringAsync(ct); }
+        catch { return null; }
+        JsonNode? root;
+        try { root = JsonNode.Parse(text); }
+        catch (JsonException) { return null; }
+        if (root is not JsonObject obj) return null;
+        var error = obj["error"];
+        // {"error":{"message":…,"code":…}} is the OpenAI shape; {"message":…} is the New API one.
+        var message = TextOf((error as JsonObject)?["message"]) ?? TextOf(obj["message"]) ?? TextOf(error);
+        if (string.IsNullOrWhiteSpace(message)) return null;
+        var detail = message.Trim();
+        if (TextOf((error as JsonObject)?["code"]) is { Length: > 0 } code && !detail.Contains(code))
+            detail += $"（{code}）";
+        return detail.Length > 200 ? detail[..200] + "…" : detail;
+
+        // A node read as text only when it actually is text: a gateway that answers with a number
+        // or an object must not turn a 403 into an unhandled cast error.
+        static string? TextOf(JsonNode? node) =>
+            node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
     }
 
     // Start gate: request starts spaced as the platform allows, at most MaxInFlight out at once, the

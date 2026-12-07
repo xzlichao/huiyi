@@ -775,8 +775,11 @@ public sealed class VoiceCloneClient
         if (resp.IsSuccessStatusCode) return;
         switch (resp.StatusCode)
         {
-            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
+            case HttpStatusCode.Unauthorized:
                 throw new AiException(AiFailure.InvalidKey);
+            // Refused, not a bad key: the endpoint blocks this client, region or quota.
+            case HttpStatusCode.Forbidden:
+                throw new AiException(AiFailure.Forbidden, 403);
             case HttpStatusCode.TooManyRequests:
                 throw new AiException(AiFailure.RateLimited);
             default:

@@ -499,6 +499,7 @@ public sealed class AskMeetingActivity : AppCompatActivity
             ShowStatus(ex.Failure switch
             {
                 AiFailure.InvalidKey => L.T("AI 服务的 key 不可用，请到设置里检查。"),
+                AiFailure.Forbidden => L.T("AI 服务拒绝了这次请求（可能是客户端标识、地区或额度限制），请检查服务商规则。"),
                 AiFailure.RateLimited => L.T("请求有点频繁，稍等几秒再试。"),
                 _ => L.T("这次没连上 AI 服务，请稍后再试。"),
             });

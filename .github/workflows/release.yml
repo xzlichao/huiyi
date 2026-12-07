@@ -144,10 +144,12 @@ jobs:
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
           if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$') { throw "tag must look like v1.2.3 or v1.2.3-verify" }
-          # The suffix stays in VERSION (it shows in the app's version line) but has no place in
-          # VERSION_CODE, which is a plain integer Android compares.
+          # VERSION_NUM, not VERSION: ApplicationDisplayVersion is bound to a Version, so a suffix
+          # ("0.6.8-verify") fails the build. VERSION_CODE is the plain integer Android compares;
+          # the suffix lives only in the release name, where it is read as text.
           $code = ([int]$Matches[1] * 10000) + ([int]$Matches[2] * 100) + [int]$Matches[3]
           "VERSION=$v" >> $env:GITHUB_ENV
+          "VERSION_NUM=$($Matches[1]).$($Matches[2]).$($Matches[3])" >> $env:GITHUB_ENV
           "VERSION_CODE=$code" >> $env:GITHUB_ENV
 
       - uses: actions/setup-java@v4
@@ -188,7 +190,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          $argsList = @("-Configuration", "Release", "-Version", $env:VERSION, "-VersionCode", $env:VERSION_CODE)
+          $argsList = @("-Configuration", "Release", "-Version", $env:VERSION_NUM, "-VersionCode", $env:VERSION_CODE)
           $keystorePath = $null
           try {
             if ($env:ANDROID_KEYSTORE_BASE64 -and $env:ANDROID_KEYSTORE_PASSWORD -and $env:ANDROID_KEY_ALIAS) {

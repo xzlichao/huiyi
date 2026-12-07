@@ -877,6 +877,18 @@ public sealed class AiProvidersActivity : AppCompatActivity
                     modelHint.SetTextColor(new Color(ColorWarn));
                 }
             }
+            catch (AiException ex) when (ex.Failure == AiFailure.Forbidden)
+            {
+                if (!IsDestroyed && !IsFinishing && dialog.IsShowing)
+                {
+                    var detail = ex.Detail;
+                    customModelHint = detail is { Length: > 0 }
+                        ? L.F("服务拒绝访问：{0}", detail)
+                        : L.T("服务拒绝了这个客户端，请检查服务商规则");
+                    modelHint.Text = customModelHint;
+                    modelHint.SetTextColor(new Color(ColorWarn));
+                }
+            }
             catch
             {
                 if (!IsDestroyed && !IsFinishing && dialog.IsShowing)

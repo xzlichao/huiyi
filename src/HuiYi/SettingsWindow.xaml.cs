@@ -651,6 +651,15 @@ public partial class SettingsWindow : Window
         {
             UiText.Set(ModelHint, "Text", () => L.T("key 不对或没有权限，请检查"));
         }
+        catch (AiException ex) when (ex.Failure == AiFailure.Forbidden)
+        {
+            // Read the service's wording now: the label may be re-read on a language change, and the
+            // exception must not be kept alive in the binding.
+            var detail = ex.Detail;
+            UiText.Set(ModelHint, "Text", () => detail is { Length: > 0 }
+                ? L.F("服务拒绝访问：{0}", detail)
+                : L.T("服务拒绝了这个客户端，请检查服务商规则"));
+        }
         catch (Exception)
         {
             UiText.Set(ModelHint, "Text", () => L.T("这个服务不支持获取模型列表，请直接输入模型名"));

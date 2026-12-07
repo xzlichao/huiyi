@@ -862,6 +862,9 @@ public sealed class SessionDetailActivity : AppCompatActivity
                         case NotesEngine.State.InvalidKey:
                             ShowToast(L.T("AI 服务的 key 不可用"));
                             break;
+                        case NotesEngine.State.Forbidden:
+                            ShowToast(L.T("AI 服务拒绝了这个客户端，请检查服务商规则"));
+                            break;
                         case NotesEngine.State.NoKey:
                             ShowToast(L.T("在「设置 › AI 服务」里接入一个大模型后可以生成纪要。"));
                             break;

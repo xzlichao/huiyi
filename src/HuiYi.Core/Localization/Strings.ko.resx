@@ -4131,4 +4131,22 @@ D:\Apps\HuiYi 등 다른 위치를 선택하세요.</value>
   <data name="无法打开浏览器" xml:space="preserve">
     <value>브라우저를 열 수 없습니다</value>
   </data>
+  <data name="服务拒绝访问：{0}" xml:space="preserve">
+    <value>서비스가 접근을 거부했습니다: {0}</value>
+  </data>
+  <data name="服务拒绝了这个客户端，请检查客户端标识、地区或额度限制" xml:space="preserve">
+    <value>서비스가 이 클라이언트를 거부했습니다. 클라이언트 식별자, 지역 또는 할당량을 확인하세요.</value>
+  </data>
+  <data name="AI 服务拒绝了这次请求（可能是客户端标识、地区或额度限制），请检查服务商规则。" xml:space="preserve">
+    <value>AI 서비스가 이 요청을 거부했습니다(클라이언트 식별자, 지역 또는 할당량 제한일 수 있음). 제공업체 규칙을 확인하세요.</value>
+  </data>
+  <data name="AI 服务拒绝了这个客户端，请检查服务商规则" xml:space="preserve">
+    <value>AI 서비스가 이 클라이언트를 거부했습니다. 제공업체 규칙을 확인하세요.</value>
+  </data>
+  <data name="云端服务拒绝访问：{0}" xml:space="preserve">
+    <value>클라우드 서비스가 접근을 거부했습니다: {0}</value>
+  </data>
+  <data name="云端服务拒绝了这个客户端，请检查地区、额度或服务商规则" xml:space="preserve">
+    <value>클라우드 서비스가 이 클라이언트를 거부했습니다. 지역, 할당량 또는 제공업체 규칙을 확인하세요.</value>
+  </data>
 </root>

@@ -13,7 +13,7 @@ public sealed class AiTests : IDisposable
 {
     private readonly HttpListener listener = new();
     private readonly string baseUrl;
-    private readonly List<(string Path, string? Auth, JsonObject? Body)> seen = [];
+    private readonly List<(string Path, string? Auth, string? Agent, JsonObject? Body)> seen = [];
     private Func<string, (int Status, string Body)> reply = _ => (200, "{}");
 
     public AiTests()
@@ -58,7 +58,7 @@ public sealed class AiTests : IDisposable
         try
         {
             var text = await new StreamReader(ctx.Request.InputStream).ReadToEndAsync();
-            lock (seen) seen.Add((ctx.Request.Url!.AbsolutePath, ctx.Request.Headers["Authorization"], text.Length > 0 ? JsonNode.Parse(text) as JsonObject : null));
+            lock (seen) seen.Add((ctx.Request.Url!.AbsolutePath, ctx.Request.Headers["Authorization"], ctx.Request.Headers["User-Agent"], text.Length > 0 ? JsonNode.Parse(text) as JsonObject : null));
             if (delay > TimeSpan.Zero) await Task.Delay(delay);
             var (status, body) = reply(ctx.Request.Url!.AbsolutePath);
             ctx.Response.StatusCode = status;
@@ -167,7 +167,7 @@ public sealed class AiTests : IDisposable
         reply = _ => (200, Completion("你好"));
         var c = Client(preset, "doubao-x");
         Assert.Equal("你好", await c.Chat("system text", "Translate.", AiClient.Priority.Translate));
-        var (path, auth, body) = seen.Last();
+        var (path, auth, _, body) = seen.Last();
         Assert.Equal("/v1/chat/completions", path);
         Assert.Equal("Bearer sk-test-123", auth);
         Assert.Equal("doubao-x", body!["model"]!.GetValue<string>());
@@ -192,6 +192,73 @@ public sealed class AiTests : IDisposable
             Assert.False(req.Body!.ContainsKey("max_tokens"));
             Assert.False(req.Body!.ContainsKey("max_completion_tokens"));
         });
+    }
+
+    [Fact]
+    public async Task EveryRequestCarriesTheHuiYiUserAgent()
+    {
+        reply = _ => (200, Completion("ok"));
+        var c = Client("deepseek");
+        await c.Check();
+        await c.Chat("sys", "usr", AiClient.Priority.Translate);
+        await AiClient.ListModels(c.Current!);
+        Assert.NotEmpty(seen);
+        Assert.All(seen, req => Assert.Equal("HuiYi/1.0", req.Agent));
+    }
+
+    [Fact]
+    public async Task ARefusalIsNotReportedAsAWrongKey()
+    {
+        // This gateway blocks empty or unknown User-Agents with 403 and says so. The key is fine:
+        // the check must not claim it is unusable, and the service's own words must come through.
+        const string refusal = """{"error":{"message":"不支持当前工具，请切换其他工具。","code":"abuse_rule_rejected"}}""";
+        reply = _ => (403, refusal);
+        var c = Client("custom");
+        await c.Check();
+        Assert.Equal(AiClient.KeyState.Unreachable, c.State);
+        Assert.NotEqual(AiClient.KeyState.Invalid, c.State);
+        Assert.Contains("不支持当前工具", c.CheckError);
+
+        // Chatting hits the same wall with a failure of its own, distinct from a bad key.
+        var e = await Assert.ThrowsAsync<AiException>(() => c.Chat("x", "Translate.", AiClient.Priority.Translate));
+        Assert.Equal(AiFailure.Forbidden, e.Failure);
+        Assert.Contains("abuse_rule_rejected", e.Detail);
+    }
+
+    [Fact]
+    public async Task ForbiddenWithoutAMessageStillSaysItWasRefused()
+    {
+        reply = _ => (403, "");
+        var c = Client("custom");
+        await c.Check();
+        Assert.Equal(AiClient.KeyState.Unreachable, c.State);
+        Assert.True(c.CheckError is { Length: > 0 });
+
+        var e = await Assert.ThrowsAsync<AiException>(() => c.Chat("x", "Translate.", AiClient.Priority.Translate));
+        Assert.Equal(AiFailure.Forbidden, e.Failure);
+        Assert.Null(e.Detail);
+    }
+
+    [Fact]
+    public async Task ARefusalBodyThatIsNotJsonIsSimplyIgnored()
+    {
+        // Some gateways answer 403 with an HTML error page; nothing useful to quote, no crash either.
+        reply = _ => (403, "<html><body>Forbidden</body></html>");
+        var c = Client("custom");
+        await c.Check();
+        Assert.Equal(AiClient.KeyState.Unreachable, c.State);
+        Assert.Equal(AiFailure.Forbidden, (await Assert.ThrowsAsync<AiException>(
+            () => c.Chat("x", "Translate.", AiClient.Priority.Translate))).Failure);
+    }
+
+    [Fact]
+    public async Task ARefusalOnTheModelListIsNotAWrongKeyEither()
+    {
+        reply = _ => (403, """{"message":"当前 user agent 已经限制,请切换工具重试","code":"abuse_rule_rejected"}""");
+        var c = Client("custom");
+        var e = await Assert.ThrowsAsync<AiException>(() => AiClient.ListModels(c.Current!));
+        Assert.Equal(AiFailure.Forbidden, e.Failure);
+        Assert.Contains("user agent", e.Detail);
     }
 
     [Fact]

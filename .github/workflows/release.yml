@@ -63,11 +63,18 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $prev = git describe --tags --abbrev=0 "$tag^" 2>$null
           $range = if ($prev) { "$prev..$tag" } else { $tag }
+          # With no earlier tag in a fork, $tag alone means all 256 commits, and the full-changes list
+          # at the end of the page becomes the whole history. Cap it, newest first, and say so.
+          $commits = if ($prev) {
+            git log $range --no-merges --format="* %s ([%h]($env:REPO_URL/commit/%H))"
+          } else {
+            git log $range --no-merges --max-count=30 --format="* %s ([%h]($env:REPO_URL/commit/%H))"
+          }
           $curated = "release-notes/$tag.md"
           if (Test-Path $curated) {
             $body = (Get-Content $curated -Raw -Encoding utf8).Trim() -split "`r?`n"
           } else {
-            $subjects = git log $range --no-merges --format=%s
+            $subjects = if ($prev) { git log $range --no-merges --format=%s } else { git log $range --no-merges --max-count=30 --format=%s }
             $feat = $subjects | Where-Object { $_ -match '^feat(\(.+\))?: ' } | ForEach-Object { "- " + ($_ -replace '^feat(\(.+\))?: ', '') }
             $fix = $subjects | Where-Object { $_ -match '^fix(\(.+\))?: ' } | ForEach-Object { "- " + ($_ -replace '^fix(\(.+\))?: ', '') }
             $body = @()
@@ -82,9 +89,14 @@ jobs:
             "- **HuiYi-Android-arm64.apk**：安卓手机安装包（Android 8.0+，主流 arm64 机型）",
             "- **HuiYi-Android-x64.apk**：安卓 x86_64 模拟器 / 设备安装包"
           )
-          $commits = git log $range --no-merges --format="* %s ([%h]($env:REPO_URL/commit/%H))"
+          $commits = if ($prev) {
+            git log $range --no-merges --format="* %s ([%h]($env:REPO_URL/commit/%H))"
+          } else {
+            git log $range --no-merges --max-count=30 --format="* %s ([%h]($env:REPO_URL/commit/%H))"
+          }
           $page = $body + @("") + $downloads + @("", "---", "", "## 完整改动", "", "<details>", "<summary>查看全部提交</summary>", "") + $commits + @("", "</details>", "")
           if ($prev) { $page += "完整对比：$env:REPO_URL/compare/$prev...$tag" }
+          else { $page += "只列出最近 30 条提交（此仓库还没有更早的版本标签）。" }
           $page -join "`n" | Out-File -Encoding utf8 notes.md
           # The app shows the "- " lines of the notes: links read as text there, so they go.
           $app = $body | ForEach-Object {

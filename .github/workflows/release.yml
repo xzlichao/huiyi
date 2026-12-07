@@ -65,11 +65,6 @@ jobs:
           $range = if ($prev) { "$prev..$tag" } else { $tag }
           # With no earlier tag in a fork, $tag alone means all 256 commits, and the full-changes list
           # at the end of the page becomes the whole history. Cap it, newest first, and say so.
-          $commits = if ($prev) {
-            git log $range --no-merges --format="* %s ([%h]($env:REPO_URL/commit/%H))"
-          } else {
-            git log $range --no-merges --max-count=30 --format="* %s ([%h]($env:REPO_URL/commit/%H))"
-          }
           $curated = "release-notes/$tag.md"
           if (Test-Path $curated) {
             $body = (Get-Content $curated -Raw -Encoding utf8).Trim() -split "`r?`n"
